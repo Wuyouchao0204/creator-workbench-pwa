@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="工作台" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<title>创作工作台 · 手机版</title>
+<style>
+  :root {
+    --bg: #f3f6fb;
+    --card: rgba(255,255,255,0.86);
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #2563eb;
+    --mint: #10b981;
+    --amber: #f59e0b;
+    --line: rgba(15,23,42,0.08);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    background: linear-gradient(160deg, #eef4ff 0%, #f8fafc 45%, #edf9f5 100%);
+    color: var(--text); min-height: 100vh; padding: 14px 14px 90px;
+  }
+  .top { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+  h1 { font-size:20px; margin:0; }
+  .pill-btn {
+    border:1px solid var(--line); background:var(--card); color:var(--text);
+    padding:7px 12px; border-radius:999px; font-size:12px; font-weight:600;
+  }
+  .pill-btn.primary { background:var(--accent); color:#fff; border-color:transparent; }
+  .tabs { display:flex; gap:6px; margin-bottom:12px; overflow-x:auto; }
+  .tab {
+    flex:1; text-align:center; padding:8px 10px; border-radius:12px;
+    background:rgba(255,255,255,0.65); color:var(--muted); font-size:13px; font-weight:600; border:1px solid var(--line);
+  }
+  .tab.active { background:#fff; color:var(--accent); border-color:rgba(37,99,235,0.3); }
+  .card {
+    background:var(--card); border:1px solid rgba(255,255,255,0.9);
+    border-radius:16px; padding:12px 14px; margin-bottom:10px;
+    box-shadow:0 4px 16px rgba(15,23,42,0.04);
+  }
+  .row { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:none; padding-bottom:2px; }
+  .title { font-size:14px; font-weight:600; }
+  .meta { font-size:12px; color:var(--muted); margin-top:2px; }
+  .badge { font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; background:rgba(37,99,235,0.1); color:var(--accent); }
+  .badge.done { background:rgba(16,185,129,0.12); color:var(--mint); }
+  .badge.warn { background:rgba(245,158,11,0.14); color:var(--amber); }
+  .sheet {
+    position:fixed; inset:0; background:rgba(15,23,42,0.3); display:none;
+    align-items:flex-end; justify-content:center; padding:12px; z-index:50;
+  }
+  .sheet.open { display:flex; }
+  .sheet-box { width:100%; max-width:460px; background:#fff; border-radius:20px; padding:16px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+  input { width:100%; padding:9px 10px; border-radius:10px; border:1px solid var(--line); font-size:13px; }
+  .status { font-size:11px; color:var(--muted); margin:4px 0 10px; }
+  .empty { text-align:center; color:var(--muted); font-size:13px; padding:28px 0; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <h1>创作工作台</h1>
+    <div style="display:flex;gap:6px;">
+      <button class="pill-btn" onclick="openSettings()">设置</button>
+      <button class="pill-btn primary" onclick="syncAll()">同步</button>
+    </div>
+  </div>
+  <div id="status" class="status">离线可用 · 数据仅存本地浏览器与你的私有仓库</div>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="trips" onclick="switchTab('trips')">日程</div>
+    <div class="tab" data-tab="homeworks" onclick="switchTab('homeworks')">作业</div>
+    <div class="tab" data-tab="todos" onclick="switchTab('todos')">待办</div>
+    <div class="tab" data-tab="notes" onclick="switchTab('notes')">备忘录</div>
+  </div>
+
+  <div id="content"></div>
+
+  <div id="settings" class="sheet" onclick="if(event.target===this) closeSettings()">
+    <div class="sheet-box">
+      <div style="font-weight:700;font-size:16px;margin-bottom:6px;">GitHub 私有仓库设置</div>
+      <label>用户名 (Owner)</label>
+      <input id="cfgOwner" placeholder="Wuyouchao0204" />
+      <label>私有数据仓库名</label>
+      <input id="cfgRepo" placeholder="creator-workbench-data" />
+      <label>分支</label>
+      <input id="cfgBranch" placeholder="main" />
+      <label>Fine-grained Token（仅存本机浏览器）</label>
+      <input id="cfgToken" type="password" placeholder="github_pat_..." />
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+        <button class="pill-btn" onclick="closeSettings()">取消</button>
+        <button class="pill-btn primary" onclick="saveSettings()">保存并同步</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const FILES = ['trips.json', 'homeworks.json', 'todos.json', 'notes.json'];
+const DEFAULT_CFG = { owner: 'Wuyouchao0204', repo: 'creator-workbench-data', branch: 'main', token: '' };
+let currentTab = 'trips';
+
+function getCfg() {
+  try { return { ...DEFAULT_CFG, ...(JSON.parse(localStorage.getItem('wb_cfg') || '{}')) }; }
+  catch { return { ...DEFAULT_CFG }; }
+}
+function loadCache(file) {
+  try { return JSON.parse(localStorage.getItem('wb_data_' + file) || '[]'); }
+  catch { return []; }
+}
+function iconForTrip(t) {
+  const s = `${t.category||''} ${t.title||''} ${t.transportInfo||''} ${t.flightInfo||''}`.toLowerCase();
+  if (s.includes('航班') || s.includes('飞机') || s.includes('起飞') || s.includes('jfk') || s.includes('nrt') || s.includes('hnd')) return '✈️';
+  if (s.includes('高铁') || s.includes('火车') || s.includes('新干线') || s.includes('jr') || s.includes('机场快线')) return '🚄';
+  if (s.includes('地铁') || s.includes('电车') || s.includes('subway') || s.includes('metro')) return '🚇';
+  if (s.includes('大巴') || s.includes('巴士') || s.includes('bus')) return '🚌';
+  if (s.includes('打车') || s.includes('自驾') || s.includes('uber') || s.includes('taxi') || t.category === '交通') return '🚗';
+  if (s.includes('步行') || s.includes('walk')) return '🚶';
+  if (t.category === '酒店' || s.includes('酒店') || s.includes('marriott') || s.includes('hyatt')) return '🏨';
+  if (t.category === '餐饮' || s.includes('餐') || s.includes('咖啡')) return '🍽️';
+  if (t.category === '拍摄' || t.hasShootTask) return '📷';
+  return '📍';
+}
+function fmtDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  return `${d.getMonth()+1}月${d.getDate()}日`;
+}
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function render() {
+  const el = document.getElementById('content');
+  const data = loadCache(currentTab + '.json');
+  if (!data.length) {
+    el.innerHTML = `<div class="card empty">暂无缓存数据，请点右上角「设置」填入 Token 后点「同步」。</div>`;
+    return;
+  }
+  if (currentTab === 'trips') {
+    const sorted = [...data].sort((a,b) => new Date(a.startDate) - new Date(b.startDate));
+    const groups = {};
+    sorted.forEach(t => {
+      const k = t.dayLabel ? `${t.dayLabel} · ${fmtDate(t.startDate)}` : fmtDate(t.startDate);
+      (groups[k] = groups[k] || []).push(t);
+    });
+    el.innerHTML = Object.entries(groups).map(([day, rows]) => `
+      <div class="card">
+        <div style="font-weight:700;font-size:14px;margin-bottom:6px;color:#2563eb;">${esc(day)}</div>
+        ${rows.map(t => `
+          <div class="row">
+            <div>
+              <div class="title">${iconForTrip(t)} ${esc(t.summaryTitle || t.title)}</div>
+              <div class="meta">${esc(t.timeSlot || '')}${t.location ? ' · ' + esc(t.location) : ''}</div>
+            </div>
+            ${t.planStatus && t.planStatus !== '已订' ? `<span class="badge ${t.planStatus==='已完成'?'done':'warn'}">${esc(t.planStatus)}</span>` : ''}
+          </div>
+        `).join('')}
+      </div>
+    `).join('');
+  } else if (currentTab === 'homeworks') {
+    el.innerHTML = `<div class="card">${data.map(h => `
+      <div class="row">
+        <div>
+          <div class="title">${esc(h.title)}</div>
+          <div class="meta">${esc(h.course || '')} · 截止 ${fmtDate(h.dueDate)}</div>
+        </div>
+        <span class="badge ${h.status==='已提交'?'done':(h.status==='已做好，待提交'?'warn':'')}">${esc(h.status)}</span>
+      </div>
+    `).join('')}</div>`;
+  } else if (currentTab === 'todos') {
+    el.innerHTML = `<div class="card">${data.map(t => `
+      <div class="row">
+        <div>
+          <div class="title" style="${t.isCompleted?'text-decoration:line-through;color:#94a3b8;':''}">${esc(t.title)}</div>
+          <div class="meta">${esc(t.category)}${t.dueDate ? ' · ' + fmtDate(t.dueDate) : ''}</div>
+        </div>
+        <span class="badge ${t.isCompleted?'done':''}">${t.isCompleted?'已完成':'进行中'}</span>
+      </div>
+    `).join('')}</div>`;
+  } else {
+    el.innerHTML = data.map(n => `
+      <div class="card">
+        <div class="title">${esc(n.title || '未命名备忘录')}</div>
+        <div class="meta" style="white-space:pre-wrap;margin-top:6px;">${esc(n.content || '')}</div>
+      </div>
+    `).join('');
+  }
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+  render();
+}
+function openSettings() {
+  const c = getCfg();
+  cfgOwner.value = c.owner; cfgRepo.value = c.repo; cfgBranch.value = c.branch; cfgToken.value = c.token;
+  document.getElementById('settings').classList.add('open');
+}
+function closeSettings() { document.getElementById('settings').classList.remove('open'); }
+function saveSettings() {
+  localStorage.setItem('wb_cfg', JSON.stringify({
+    owner: cfgOwner.value.trim() || 'Wuyouchao0204',
+    repo: cfgRepo.value.trim() || 'creator-workbench-data',
+    branch: cfgBranch.value.trim() || 'main',
+    token: cfgToken.value.trim()
+  }));
+  closeSettings();
+  syncAll();
+}
+async function syncAll() {
+  const c = getCfg();
+  const st = document.getElementById('status');
+  if (!c.token) { st.textContent = '请先点「设置」填入 GitHub Token'; openSettings(); return; }
+  st.textContent = '正在同步…';
+  let ok = 0;
+  for (const file of FILES) {
+    try {
+      const url = `https://api.github.com/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}/contents/${file}?ref=${encodeURIComponent(c.branch)}`;
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${c.token}`, Accept: 'application/vnd.github+json' } });
+      if (!res.ok) continue;
+      const json = await res.json();
+      const raw = decodeURIComponent(escape(atob(json.content.replace(/\n/g, ''))));
+      localStorage.setItem('wb_data_' + file, raw);
+      ok++;
+    } catch {}
+  }
+  const now = new Date();
+  localStorage.setItem('wb_last_sync', now.toLocaleString('zh-CN'));
+  st.textContent = ok > 0 ? `已同步 ${ok}/4 个文件 · ${now.toLocaleTimeString('zh-CN')}` : '同步失败（请检查仓库名、Token 或远端是否已推送）';
+  render();
+}
+
+const last = localStorage.getItem('wb_last_sync');
+if (last) document.getElementById('status').textContent = `上次同步：${last}（离线可读）`;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+render();
+</script>
+</body>
+</html>

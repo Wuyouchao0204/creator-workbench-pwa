@@ -1,0 +1,9 @@
+{
+  "name": "创作工作台",
+  "short_name": "工作台",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f7fc",
+  "theme_color": "#2563eb",
+  "description": "离线优先的手机端日程、作业、待办与备忘录查看工具"
+}
